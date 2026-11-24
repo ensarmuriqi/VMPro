@@ -6,7 +6,7 @@ const db = new PrismaClient();
 try {
   for (const sizeMm of [110, 120, 130, 155]) {
     await db.product.upsert({
-      where: { sizeMm },
+      where: { sizeMm_variant: { sizeMm, variant: "" } },
       update: {},
       create: {
         sizeMm,
