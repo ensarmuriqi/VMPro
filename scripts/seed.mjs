@@ -1,8 +1,12 @@
 import { promisify } from "node:util";
 import { randomBytes, scrypt } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { z } from "zod";
 
-const db = new PrismaClient();
+const db = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+});
 try {
   for (const sizeMm of [110, 120, 130, 155]) {
     await db.product.upsert({
@@ -18,8 +22,8 @@ try {
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
-  if (!email || !password || password.length < 14) {
-    throw new Error("Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 14 characters) to create the administrator.");
+  if (!z.email().max(254).safeParse(email).success || !password || password.length < 14 || password.length > 256) {
+    throw new Error("Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD of 14 to 256 characters.");
   }
   const salt = randomBytes(16).toString("hex");
   const key = await promisify(scrypt)(password, salt, 64);
