@@ -1,7 +1,21 @@
 # VMPro
 VMPRO – Personalized Football Shin Pads
 
-## Run the store locally
+## Try the store with Docker Desktop
+
+Start Docker Desktop. From the repository folder on the `feature/vmpro-storefront` branch, run:
+
+```sh
+VMPRO_DB_PORT=55432 docker compose --profile demo up --build -d
+```
+
+Open <http://localhost:3000/shop#customize>. Pick a size, upload a photo for each pad, confirm the pair and add it to the cart. The app, database migrations and sample data all run in Docker. The database uses host port 55432 to avoid a conflict with a PostgreSQL installation on port 5432. Use `VMPRO_APP_PORT=3001` alongside `VMPRO_DB_PORT=55432` if you need the website on port 3001.
+
+Open <http://localhost:3000/admin> and sign in with `demo-admin@example.test` and `vmpro-demo-only-2026` to inspect your test orders and download both original photos. Use sample customer information and images. The demo uses fake bank details and ships no orders.
+
+See startup progress with `VMPRO_DB_PORT=55432 docker compose --profile demo logs -f app`. To stop the containers while keeping the demo database and uploads, run `VMPRO_DB_PORT=55432 docker compose --profile demo down`.
+
+## Run the store with Node.js
 
 Use Node.js 24, npm, and Docker Compose (or a PostgreSQL 17 instance).
 
@@ -21,10 +35,10 @@ In the admin dashboard, set product prices in EUR, create the worldwide default 
 
 ## Customer and production workflow
 
-1. The customer selects a size and uploads a JPG, PNG or WEBP photograph up to 10 MB and 40 megapixels. The editor previews zoom, rotation, crop and placement through the size's printable outline. Touch users can drag and pinch. Cart selections stay in the active browser tab while navigating the store.
+1. The customer selects a size and uploads one JPG, PNG or WEBP photograph per pad, up to 10 MB and 40 megapixels per image. Each pad has its own zoom, rotation, crop and placement controls. Touch users can drag and pinch. Cart selections stay in the active browser tab while navigating the store.
 2. Checkout checks prices and availability in PostgreSQL, calculates shipping from the configured destination, and saves the order with immutable prices and bank instructions. The confirmation page shows the customer's order, amount, reference and receipt upload.
 3. A receipt moves the order to Payment Verification. An administrator checks the transfer against the amount and reference, then approves the payment or rejects the receipt. A rejection allows the customer to submit a replacement. Orders progress through production, shipping and delivery in the dashboard.
-4. Each order item keeps the exact original file bytes, the transformation settings, a WebP preview and a transparent 1200 × 1800 PNG export. The four in-repository printable outlines are original illustrations. Compare their shape and placement with the physical production templates before using an export for manufacturing.
+4. Each pad keeps the exact original file bytes, the transformation settings, a WebP preview and a transparent 1200 × 1800 PNG export. The admin dashboard labels the left and right files separately. Orders placed with the original editor show their shared design. The four in-repository printable outlines are original illustrations. Compare their shape and placement with the physical production templates before using an export for manufacturing.
 
 The confirmation email gives the customer a private order link that can restore access on another device. Order URLs without the private link or matching browser session reveal no order details. Customer photos, receipts, and production files stay outside `public/`. Admin access is required to download the original and production files or a receipt.
 
@@ -40,7 +54,7 @@ The confirmation email gives the customer a private order link that can restore 
 | `MAIL_FROM` | Sender address accepted by the SMTP relay. |
 | `ORDER_ALERT_EMAIL` | Owner inbox for new-order alerts. |
 
-Use `npm run build` and `npm start` on a Node.js host with access to PostgreSQL and a persistent private filesystem. At the HTTPS reverse proxy, set the last `X-Forwarded-For` entry to the actual client IP and permit checkout uploads of up to 51 MiB. Back up PostgreSQL and the private file directory together. Label and manage access to those backups as customer data. The storage interface in `lib/storage.ts` allows replacing the filesystem with a private object store.
+Use `npm run build` and `npm start` on a Node.js host with access to PostgreSQL and a persistent private filesystem. At the HTTPS reverse proxy, set the last `X-Forwarded-For` entry to the actual client IP and permit checkout uploads of up to 101 MiB. Back up PostgreSQL and the private file directory together. Label and manage access to those backups as customer data. The storage interface in `lib/storage.ts` allows replacing the filesystem with a private object store.
 
 Email is queued in the same database transaction as the order or status change and attempted after the response. Configure the relay before accepting orders. The dashboard's **Retry queued emails** action can retry pending messages. The queue uses a claim timeout and SMTP delivery can be duplicated if a message is accepted before its delivery can be recorded.
 

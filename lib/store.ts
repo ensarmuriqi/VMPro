@@ -4,7 +4,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { countryNames } from "./countries";
 import { db } from "./db";
-import { addressSchema, bankSchema, cartSchema, productTitle, shippingAmount, type CartLine } from "./domain";
+import { addressSchema, bankSchema, cartSchema, maxCartLines, padLabel, padSides, productTitle, shippingAmount, type CartLine } from "./domain";
 import { deliverMail, queueOrderMail } from "./mail";
 import {
   clientKey, cookieSettings, digest, guestCookie, guestOrder, limit, multipart,
@@ -13,7 +13,7 @@ import {
 import { fileResponse, maxPhoto, maxReceipt, receiptFile, saveDesign, storage } from "./storage";
 
 const quoteLine = z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(20) });
-const quoteInput = z.object({ country: z.string().regex(/^[A-Z]{2}$/), items: z.array(quoteLine).min(1).max(5) });
+const quoteInput = z.object({ country: z.string().regex(/^[A-Z]{2}$/), items: z.array(quoteLine).min(1).max(maxCartLines) });
 const checkoutInput = z.object({
   items: cartSchema,
   address: addressSchema,
@@ -51,7 +51,7 @@ function orderResponse(orderNumber: string, raw: string) {
 
 async function checkout(request: NextRequest) {
   await limit(`checkout:${clientKey(request)}`, 15, 15);
-  const form = await multipart(request, maxPhoto * 5 + 64 * 1024);
+  const form = await multipart(request, maxPhoto * maxCartLines * padSides.length + 64 * 1024);
   const metadata = form.get("payload");
   if (typeof metadata !== "string" || metadata.length > 32_768) throw new RequestError(400, "Missing order details.");
   let input: unknown;
@@ -72,9 +72,25 @@ async function checkout(request: NextRequest) {
   const reference = `VMPRO-${randomBytes(10).toString("hex").toUpperCase()}`;
 
   try {
-    const designs: Awaited<ReturnType<typeof saveDesign>>[] = [];
+    const photos = items.map((_, index) => {
+      const left = form.get(`photo-${index}-left`);
+      const right = form.get(`photo-${index}-right`);
+      for (const [side, file] of [["left", left], ["right", right]] as const) {
+        if (!(file instanceof File) || !file.size) {
+          throw new RequestError(400, `Add a photo for the ${padLabel[side].toLowerCase()} in pair ${index + 1}.`);
+        }
+        if (file.size > maxPhoto) {
+          throw new RequestError(413, `The ${padLabel[side].toLowerCase()} photo in pair ${index + 1} must be 10 MB or less.`);
+        }
+      }
+      return { left, right };
+    });
+    const designs: { left: Awaited<ReturnType<typeof saveDesign>>; right: Awaited<ReturnType<typeof saveDesign>> }[] = [];
     for (const [index, item] of items.entries()) {
-      designs.push(await saveDesign(form.get(`photo-${index}`), estimate.lines[index].product.sizeMm, item.design, savedKeys));
+      const size = estimate.lines[index].product.sizeMm;
+      const left = await saveDesign(photos[index].left, size, item.designs.left, savedKeys);
+      const right = await saveDesign(photos[index].right, size, item.designs.right, savedKeys);
+      designs.push({ left, right });
     }
     const order = await db.$transaction(async tx => {
       const current = await quote(tx, address.country, items);
@@ -89,7 +105,13 @@ async function checkout(request: NextRequest) {
         totalCents: current.totalCents, shippingMethod: current.rate.method, bankSnapshot: current.bank,
         items: { create: current.lines.map(({ product, unitPriceCents, quantity }, index) => ({
           productId: product.id, productNameSnapshot: productTitle(product), sizeMmSnapshot: product.sizeMm,
-          unitPriceCents, quantity, personalization: items[index].design, ...designs[index],
+          unitPriceCents, quantity,
+          personalization: items[index].designs.left, ...designs[index].left,
+          rightPersonalization: items[index].designs.right,
+          rightOriginalImageKey: designs[index].right.originalImageKey,
+          rightOriginalImageType: designs[index].right.originalImageType,
+          rightPreviewImageKey: designs[index].right.previewImageKey,
+          rightProductionImageKey: designs[index].right.productionImageKey,
         })) },
         payment: { create: { reference } },
       } });
@@ -143,7 +165,7 @@ async function uploadReceipt(request: NextRequest, number: string) {
 }
 
 export async function storefront(request: NextRequest, parts: string[]) {
-  const [action, number, operation, itemId] = parts;
+  const [action, number, operation, itemId, side] = parts;
   if (request.method === "POST" && parts.length === 1 && action === "quote") {
     await limit(`quote:${clientKey(request)}`, 90, 15);
     const input = quoteInput.parse(await readJson(request));
@@ -165,9 +187,10 @@ export async function storefront(request: NextRequest, parts: string[]) {
     if (operation === "receipt" && request.method === "POST" && parts.length === 3) return uploadReceipt(request, number);
     if (request.method === "GET") {
       const order = await guestOrder(request, number);
-      if (operation === "preview" && itemId && parts.length === 4) {
+      if (operation === "preview" && itemId && (parts.length === 4 || parts.length === 5)) {
         const item = order.items.find(line => line.id === itemId);
-        if (item) return fileResponse(item.previewImageKey, "image/webp");
+        if (item && (side === undefined || side === "left")) return fileResponse(item.previewImageKey, "image/webp");
+        if (item?.rightPreviewImageKey && side === "right") return fileResponse(item.rightPreviewImageKey, "image/webp");
       }
       if (parts.length === 2) {
         const { id, guestTokenHash, internalNotes, items, payment, ...publicOrder } = order;
@@ -177,7 +200,7 @@ export async function storefront(request: NextRequest, parts: string[]) {
           payment: payment && { reference: payment.reference, status: payment.status },
           items: items.map(item => ({
             id: item.id, name: item.productNameSnapshot, size: item.sizeMmSnapshot,
-            price: item.unitPriceCents, quantity: item.quantity,
+            price: item.unitPriceCents, quantity: item.quantity, hasPair: Boolean(item.rightPreviewImageKey),
           })),
         }, { headers: { "Cache-Control": "private, no-store" } });
       }

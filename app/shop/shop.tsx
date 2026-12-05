@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { api, errorText } from "../../lib/client";
-import { addressSchema, euro, productTitle, sizeLabel } from "../../lib/domain";
+import { addressSchema, euro, maxCartLines, padLabel, padSides, productTitle, sizeLabel, type PadSide } from "../../lib/domain";
 import { Catalogue, type StoreProduct } from "../catalogue";
 import { Pad } from "../pad";
-import { Editor, type LocalDesign } from "./editor";
+import { Editor, type LocalPair } from "./editor";
 
 type Address = z.input<typeof addressSchema>;
-type Line = Omit<LocalDesign, "photo"> & { photo: Omit<LocalDesign["photo"], "url">; key: string; product: StoreProduct; quantity: number };
+type CartPad = Omit<LocalPair[PadSide], "photo"> & { photo: Omit<LocalPair[PadSide]["photo"], "url"> };
+type Line = { pads: Record<PadSide, CartPad>; key: string; product: StoreProduct; quantity: number };
 type Quote = { subtotalCents: number; shippingCents: number; totalCents: number; method: string; estimate: string | null; unitPrices: number[] };
 const emptyCart: Line[] = [];
 let sessionCart = emptyCart;
@@ -26,14 +27,14 @@ const addressFields = [
   ["apartment", "Apartment / building (optional)", "address-line2", "text"], ["postalCode", "Postal code", "postal-code", "text"],
 ] as const;
 
-function CartPreview({ line }: { line: Line }) {
+function CartPadPreview({ pad, side, size }: { pad: CartPad; side: PadSide; size: number }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
-    const value = URL.createObjectURL(line.file);
+    const value = URL.createObjectURL(pad.file);
     setUrl(value);
     return () => URL.revokeObjectURL(value);
-  }, [line.file]);
-  return <Pad size={line.product.sizeMm} photo={url ? { ...line.photo, url } : undefined} design={line.design} />;
+  }, [pad.file]);
+  return <Pad size={size} label={`Cart ${padLabel[side].toLowerCase()} preview`} photo={url ? { ...pad.photo, url } : undefined} design={pad.design} />;
 }
 
 export function Shop({ products, initialProduct, destinations }: {
@@ -67,15 +68,18 @@ export function Shop({ products, initialProduct, destinations }: {
     document.getElementById("customize")?.scrollIntoView({ block: "start" });
   }
 
-  function add(draft: LocalDesign, product: StoreProduct) {
+  function add(pair: LocalPair, product: StoreProduct) {
     if (busy) return false;
-    if (cart.length >= 5) {
-      setNotice("A cart can contain up to five designs.");
+    if (cart.length >= maxCartLines) {
+      setNotice(`A cart can contain up to ${maxCartLines} pair designs.`);
       document.getElementById("cart")?.scrollIntoView();
       return false;
     }
-    const { width, height } = draft.photo;
-    changeCart([...cart, { ...draft, photo: { width, height }, product, key: cartId(), quantity: 1 }]);
+    function cartPad({ file, photo: { width, height }, design }: LocalPair[PadSide]): CartPad {
+      return { file, photo: { width, height }, design };
+    }
+    const pads = { left: cartPad(pair.left), right: cartPad(pair.right) };
+    changeCart([...cart, { pads, product, key: cartId(), quantity: 1 }]);
     return true;
   }
 
@@ -107,9 +111,13 @@ export function Shop({ products, initialProduct, destinations }: {
     const body = new FormData();
     body.set("payload", JSON.stringify({
       address: address.data, privacyAccepted: true, expectedTotalCents: currentQuote.totalCents,
-      checkoutToken: checkoutToken.current, items: cart.map((line, index) => ({ ...items[index], design: line.design })),
+      checkoutToken: checkoutToken.current, items: cart.map(({ pads }, index) => ({
+        ...items[index], designs: { left: pads.left.design, right: pads.right.design },
+      })),
     }));
-    cart.forEach((line, index) => body.set(`photo-${index}`, line.file));
+    cart.forEach(({ pads }, index) => {
+      for (const side of padSides) body.set(`photo-${index}-${side}`, pads[side].file);
+    });
     try {
       const result = await api<{ orderNumber: string }>("checkout", body);
       checkoutToken.current = undefined;
@@ -126,11 +134,12 @@ export function Shop({ products, initialProduct, destinations }: {
   return <div className="wrap sections">
     <section><h1>Shop the collection</h1><p>Choose a fit and make it your own.</p><Catalogue products={products} select={select} /></section>
     <Editor products={products} selected={selected} select={setProduct} add={add} />
-    <section id="cart"><div className="section-head"><h2>Your cart</h2><span>{cart.length} {cart.length === 1 ? "design" : "designs"}</span></div>
-      {!cart.length ? <p className="empty">Your cart is empty. Confirm a design to add it here.</p> : <>
+    <section id="cart"><div className="section-head"><h2>Your cart</h2><span>{cart.length} {cart.length === 1 ? "pair design" : "pair designs"}</span></div>
+      {!cart.length ? <p className="empty">Your cart is empty. Confirm a pair to add it here.</p> : <>
         <div className="cart-items">{cart.map((line, index) => <article key={line.key} className="cart-row">
-          <div className="cart-preview"><CartPreview line={line} /></div>
-          <div><h3>{productTitle(line.product)}</h3><p>{sizeLabel(line.product.sizeMm)} · {euro(currentQuote?.unitPrices[index] ?? line.product.priceCents ?? 0)} each</p></div>
+          <div className="cart-pads">{padSides.map(side =>
+            <CartPadPreview key={side} pad={line.pads[side]} side={side} size={line.product.sizeMm} />)}</div>
+          <div><h3>{productTitle(line.product)}</h3><p>{sizeLabel(line.product.sizeMm)} · {euro(currentQuote?.unitPrices[index] ?? line.product.priceCents ?? 0)} per pair</p></div>
           <label>Quantity<select value={line.quantity} disabled={busy} onChange={event => changeCart(cart.map(item =>
             item.key === line.key ? { ...item, quantity: Number(event.target.value) } : item))}>
             {Array.from({ length: 20 }, (_, index) => <option key={index + 1}>{index + 1}</option>)}

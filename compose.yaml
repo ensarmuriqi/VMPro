@@ -6,8 +6,33 @@ services:
       POSTGRES_PASSWORD: vmpro
       POSTGRES_DB: vmpro
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${VMPRO_DB_PORT:-5432}:5432"
     volumes:
       - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vmpro -d vmpro"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  app:
+    profiles: ["demo"]
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://vmpro:vmpro@db:5432/vmpro
+      APP_ORIGIN: http://localhost:${VMPRO_APP_PORT:-3000}
+      PRIVATE_STORAGE_DIR: /app/private-data
+      ADMIN_EMAIL: demo-admin@example.test
+      ADMIN_PASSWORD: vmpro-demo-only-2026
+    ports:
+      - "127.0.0.1:${VMPRO_APP_PORT:-3000}:3000"
+    volumes:
+      - private-files:/app/private-data
+
 volumes:
   database:
+  private-files:

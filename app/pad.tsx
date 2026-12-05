@@ -6,6 +6,7 @@ import { imageLayout, initialDesign, outline, type Design } from "../lib/domain"
 export type Photo = { url: string; width: number; height: number };
 type Props = {
   size: number;
+  label?: string;
   photo?: Photo;
   design?: Design;
   artwork?: "green" | "silver" | "orange";
@@ -15,13 +16,13 @@ type Props = {
   onLostPointerCapture?: PointerEventHandler<SVGSVGElement>;
 };
 
-export function Pad({ size, photo, design = initialDesign, artwork, ...events }: Props) {
+export function Pad({ size, label, photo, design = initialDesign, artwork, ...events }: Props) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const path = outline(size);
   const layout = photo && imageLayout(photo.width, photo.height, design);
   const accent = artwork === "green" ? "#d5ff3f" : artwork === "orange" ? "#fa784d" : "#c6ced2";
 
-  return <svg viewBox="0 0 160 240" role="img" aria-label={photo ? "Personalized shin pad preview" : "VMPRO shin pad illustration"} {...events}>
+  return <svg viewBox="0 0 160 240" role="img" aria-label={label ?? (photo ? "Personalized shin pad preview" : "VMPRO shin pad illustration")} {...events}>
     <defs>
       <clipPath id={`mask${id}`}><path d={path} /></clipPath>
       <linearGradient id={`surface${id}`} x2="1" y2="1">

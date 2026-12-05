@@ -15,7 +15,7 @@ export function Catalogue({ products, select }: { products: StoreProduct[]; sele
       <div className="product-copy">
         <h3>{productTitle(product)}</h3><p>{product.description}</p>
         <div className="product-meta"><span>{sizeLabel(product.sizeMm)}</span>
-          <strong>{product.priceCents === null ? "Coming soon" : euro(product.priceCents)}</strong></div>
+          <strong>{product.priceCents === null ? "Coming soon" : `${euro(product.priceCents)} per pair`}</strong></div>
         {select ? <button className="button secondary" disabled={product.priceCents === null} onClick={() => select(product.id)}>Customize</button> :
           <Link className="button secondary" href={`/shop?product=${product.id}#customize`}>View size</Link>}
       </div>

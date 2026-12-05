@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../../../lib/client";
-import { euro, sizeLabel, statusLabel, type Bank } from "../../../lib/domain";
+import { euro, padLabel, padSides, sizeLabel, statusLabel, type Bank } from "../../../lib/domain";
 
 type Order = {
   orderNumber: string; status: string; trackingNumber: string | null;
@@ -10,7 +10,7 @@ type Order = {
   country: string; countryName: string; region: string; city: string; streetAddress: string; apartment: string | null; postalCode: string;
   subtotalCents: number; shippingCents: number; totalCents: number; shippingMethod: string; bankSnapshot: Bank;
   payment: { reference: string; status: string };
-  items: { id: string; name: string; size: number; price: number; quantity: number }[];
+  items: { id: string; name: string; size: number; price: number; quantity: number; hasPair: boolean }[];
 };
 
 export function OrderView({ number }: { number: string }) {
@@ -58,8 +58,11 @@ export function OrderView({ number }: { number: string }) {
     <section><h1>Order confirmation</h1><p>{order.orderNumber} · {statusLabel(order.status)}</p>
       {order.trackingNumber && <p>Tracking number: {order.trackingNumber}</p>}
       <div className="cart-items">{order.items.map(item => <article key={item.id} className="cart-row">
-        <img className="cart-preview" src={`/api/${path}/preview/${item.id}`} alt="Confirmed design preview" />
-        <div><h3>{item.name}</h3><p>{sizeLabel(item.size)} · Quantity {item.quantity}</p></div><strong>{euro(item.price * item.quantity)}</strong>
+        {item.hasPair ? <div className="cart-pads">{padSides.map(side => <figure key={side}>
+          <img className="cart-preview" src={`/api/${path}/preview/${item.id}/${side}`} alt={`${padLabel[side]} preview`} />
+          <figcaption>{side === "left" ? "Left" : "Right"}</figcaption>
+        </figure>)}</div> : <img className="cart-preview" src={`/api/${path}/preview/${item.id}`} alt="Confirmed shared design preview" />}
+        <div><h3>{item.name}</h3><p>{sizeLabel(item.size)} · {item.quantity} {item.quantity === 1 ? "pair" : "pairs"}</p></div><strong>{euro(item.price * item.quantity)}</strong>
       </article>)}</div>
     </section>
     <div className="checkout">

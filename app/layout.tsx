@@ -3,9 +3,11 @@ import Link from "next/link";
 import { db } from "../lib/db";
 import "./styles.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: { default: "VMPRO — Personalized Football Shin Pads", template: "%s | VMPRO" },
-  description: "Create made-to-order football shin pads with your own photograph.",
+  description: "Create made-to-order football shin pads with a separate photo for each pad.",
   referrer: "no-referrer",
 };
 
