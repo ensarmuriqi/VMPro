@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { GalleryItem, Order, OrderItem, Payment, Product, ShippingRate } from "@prisma/client";
 import { api, ApiError, errorText } from "../../lib/client";
-import { euro, nextStatuses, productTitle, sizeLabel, statusLabel, type Bank } from "../../lib/domain";
+import { euro, nextStatuses, padLabel, padSides, productTitle, sizeLabel, statusLabel, type Bank } from "../../lib/domain";
 
 type General = { brand: string; email: string; phone: string; instagram: string; about: string; faq: string; shipping: string; returns: string; privacy: string; terms: string; currency: "EUR" };
 type AdminOrder = Order & { items: OrderItem[]; payment: Payment | null };
@@ -157,12 +157,23 @@ function OrderPanel({ order, country, save }: { order: AdminOrder; country: stri
     <p>{order.shippingMethod} · Shipping {euro(order.shippingCents)}</p>
     <ul>{order.items.map(item => <li key={item.id}>
       <strong>{item.productNameSnapshot}</strong> · {sizeLabel(item.sizeMmSnapshot)} · Quantity {item.quantity} · {euro(item.unitPriceCents)} each
-      <img src={`/api/admin/file/${item.id}/preview`} alt="Confirmed preview" loading="lazy" />
-      <div className="actions">
-        <a href={`/api/admin/file/${item.id}/original`}>Download original</a>
-        <a href={`/api/admin/file/${item.id}/production`}>Download production PNG</a>
+      <div className="order-pad-files">
+        {(item.rightPreviewImageKey ? padSides : [undefined]).map(side => {
+          const base = `/api/admin/file/${item.id}`;
+          const suffix = side ? `/${side}` : "";
+          const label = side ? padLabel[side] : "Shared design";
+          const personalization = side === "right" ? item.rightPersonalization : item.personalization;
+          return <section key={label} aria-label={label}>
+            <strong>{label}</strong>
+            <img src={`${base}/preview${suffix}`} alt={`${label} preview`} loading="lazy" />
+            <div className="actions">
+              <a href={`${base}/original${suffix}`}>Download original</a>
+              <a href={`${base}/production${suffix}`}>Download production PNG</a>
+            </div>
+            <details><summary>Personalization settings</summary><code>{JSON.stringify(personalization)}</code></details>
+          </section>;
+        })}
       </div>
-      <details><summary>Personalization settings</summary><code>{JSON.stringify(item.personalization)}</code></details>
     </li>)}</ul>
     {order.payment && <p>
       {order.payment.reference} · {statusLabel(order.payment.status)}

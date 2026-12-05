@@ -109,6 +109,11 @@ model OrderItem {
   previewImageKey      String
   productionImageKey   String
   personalization      Json
+  rightOriginalImageKey    String?
+  rightOriginalImageType   String?
+  rightPreviewImageKey     String?
+  rightProductionImageKey  String?
+  rightPersonalization     Json?
 
   @@index([orderId])
   @@index([productId])

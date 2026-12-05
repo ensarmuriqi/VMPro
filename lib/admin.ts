@@ -69,20 +69,27 @@ async function overview(page: number) {
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function adminFile(id: string, file: string) {
+async function adminFile(id: string, file: string, side?: string) {
   uuid.parse(id);
-  if (file === "receipt") {
+  if (file === "receipt" && side === undefined) {
     const payment = await db.payment.findUnique({ where: { orderId: id } });
     if (payment?.receiptKey && payment.receiptType) {
       return fileResponse(payment.receiptKey, payment.receiptType, `receipt.${extension(payment.receiptType)}`);
     }
   }
   const item = await db.orderItem.findUnique({ where: { id } });
-  if (item && file === "original") {
-    return fileResponse(item.originalImageKey, item.originalImageType, `original.${extension(item.originalImageType)}`);
+  if (item && (side === undefined || side === "left" || side === "right")) {
+    const original = side === "right" ? item.rightOriginalImageKey : item.originalImageKey;
+    const originalType = side === "right" ? item.rightOriginalImageType : item.originalImageType;
+    const preview = side === "right" ? item.rightPreviewImageKey : item.previewImageKey;
+    const production = side === "right" ? item.rightProductionImageKey : item.productionImageKey;
+    const prefix = side ? `${side}-` : "";
+    if (file === "original" && original && originalType) {
+      return fileResponse(original, originalType, `${prefix}original.${extension(originalType)}`);
+    }
+    if (file === "preview" && preview) return fileResponse(preview, "image/webp");
+    if (file === "production" && production) return fileResponse(production, "image/png", `${prefix}production.png`);
   }
-  if (item && file === "preview") return fileResponse(item.previewImageKey, "image/webp");
-  if (item && file === "production") return fileResponse(item.productionImageKey, "image/png", "production.png");
   throw new RequestError(404, "File not found.");
 }
 
@@ -183,7 +190,7 @@ async function saveGallery(request: NextRequest) {
 }
 
 export async function adminApi(request: NextRequest, parts: string[]) {
-  const [action, id, operation] = parts;
+  const [action, id, operation, side] = parts;
   if (request.method === "POST" && action === "login" && parts.length === 1) return signIn(request);
   const session = await requireAdmin(request);
 
@@ -192,7 +199,9 @@ export async function adminApi(request: NextRequest, parts: string[]) {
       const page = z.coerce.number().int().min(1).max(100000).parse(request.nextUrl.searchParams.get("page") ?? "1");
       return overview(page);
     }
-    if (action === "file" && id && operation && parts.length === 3) return adminFile(id, operation);
+    if (action === "file" && id && operation && (parts.length === 3 || parts.length === 4)) {
+      return adminFile(id, operation, side);
+    }
   }
 
   if (request.method === "POST") {

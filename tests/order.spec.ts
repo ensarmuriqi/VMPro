@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import sharp from "sharp";
 import { SMTPServer } from "smtp-server";
+import { initialDesign } from "../lib/domain";
 
 const messages: string[] = [];
 const smtp = new SMTPServer({
@@ -22,9 +23,11 @@ test.afterAll(async () => {
   await new Promise<void>(resolve => smtp.close(resolve));
 });
 
-test("guest order reaches delivery after manual transfer verification", async ({ browser, page, request }) => {
+test("a two-photo pair reaches delivery after manual transfer verification", async ({ browser, page, request }) => {
   const image = await sharp(Buffer.from('<svg width="480" height="640"><rect width="480" height="640" fill="#48b764"/><circle cx="255" cy="260" r="175" fill="#0b4588"/></svg>')).png().toBuffer();
-  const file = { name: "test-design.png", mimeType: "image/png", buffer: image };
+  const file = { name: "left-design.png", mimeType: "image/png", buffer: image };
+  const rightImage = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#e32829" } }).jpeg().toBuffer();
+  const rightFile = { name: "right-design.jpg", mimeType: "image/jpeg", buffer: rightImage };
   const testSize = "17.1";
   const name = "E2E custom fit";
   expect((await request.get("/api/admin/overview")).status()).toBe(401);
@@ -77,23 +80,47 @@ test("guest order reaches delivery after manual transfer verification", async ({
   const quoted = await post(request, "quote", { country: "US", items: [{ productId, quantity: 1, unitPriceCents: 1 }] });
   expect(await quoted.json()).toMatchObject({ subtotalCents: 2150, shippingCents: 800, totalCents: 2950 });
 
+  const missingPhoto = await request.post("/api/checkout", {
+    headers: { Origin: origin },
+    multipart: {
+      payload: JSON.stringify({
+        checkoutToken: "d".repeat(64), privacyAccepted: true, expectedTotalCents: 2950,
+        address: { customerName: "Example Player", customerEmail: "player@example.test", customerPhone: "+49 1234567890",
+          country: "US", region: "NY", city: "New York", streetAddress: "Example Street 1", postalCode: "10001" },
+        items: [{ productId, quantity: 1, designs: { left: initialDesign, right: initialDesign } }],
+      }),
+      "photo-0-left": file,
+    },
+  });
+  expect(missingPhoto.status()).toBe(400);
+  expect(await missingPhoto.json()).toMatchObject({ error: expect.stringContaining("right shin pad") });
+
   const customer = await browser.newContext();
   const shop = await customer.newPage();
   await shop.goto(`${origin}/shop`);
   const card = shop.locator("article").filter({ has: shop.getByRole("heading", { name, exact: true }) });
   await expect(card).toContainText("21.50");
   await card.getByRole("button", { name: "Customize" }).click();
-  await shop.getByLabel("Design photograph").setInputFiles(file);
-  await expect(shop.getByRole("img", { name: "Personalized shin pad preview" })).toBeVisible();
-  const zoom = shop.getByRole("slider", { name: /Zoom/ });
-  await zoom.focus();
-  await zoom.press("ArrowRight");
-  await shop.getByRole("slider", { name: /Rotation/ }).press("ArrowRight");
-  await shop.getByRole("slider", { name: /Center crop/ }).press("ArrowRight");
-  await shop.getByRole("slider", { name: /Horizontal position/ }).press("ArrowRight");
-  await shop.getByRole("button", { name: "Confirm design" }).click();
+  const leftEditor = shop.getByRole("region", { name: "Left shin pad", exact: true });
+  const rightEditor = shop.getByRole("region", { name: "Right shin pad", exact: true });
+  const confirm = shop.getByRole("button", { name: "Confirm pair" });
+  await shop.getByLabel("Left shin pad photo").setInputFiles(file);
+  await expect(leftEditor.getByText("left-design.png")).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await shop.getByLabel("Right shin pad photo").setInputFiles(rightFile);
+  await expect(rightEditor.getByText("right-design.jpg")).toBeVisible();
+  await leftEditor.getByRole("slider", { name: "Zoom" }).press("ArrowRight");
+  await leftEditor.getByRole("slider", { name: "Rotation" }).press("ArrowRight");
+  await leftEditor.getByRole("slider", { name: "Center crop" }).press("ArrowRight");
+  await leftEditor.getByRole("slider", { name: "Horizontal position" }).press("ArrowRight");
+  await expect(rightEditor.getByRole("slider", { name: "Zoom" })).toHaveValue("1");
+  await rightEditor.getByRole("slider", { name: "Rotation" }).press("ArrowLeft");
+  await expect(leftEditor.getByRole("slider", { name: "Rotation" })).toHaveValue("1");
+  await confirm.click();
   await shop.getByRole("button", { name: "Add to cart" }).click();
-  await shop.getByRole("button", { name: "Confirm design" }).click();
+  await expect(shop.getByRole("img", { name: "Cart left shin pad preview" })).toBeVisible();
+  await expect(shop.getByRole("img", { name: "Cart right shin pad preview" })).toBeVisible();
+  await confirm.click();
   await shop.getByRole("button", { name: "Add to cart" }).click();
   await expect(shop.locator("#cart article")).toHaveCount(2);
   await shop.getByRole("button", { name: "Remove", exact: true }).last().click();
@@ -113,7 +140,18 @@ test("guest order reaches delivery after manual transfer verification", async ({
   await shop.getByRole("button", { name: /Place order/ }).click();
   await expect(shop.getByRole("heading", { name: "Order confirmation" })).toBeVisible();
   await expect(shop.getByText("Example Test Bank")).toBeVisible();
-  await expect(shop.getByRole("img", { name: "Confirmed design preview" })).toBeVisible();
+  const leftPreview = shop.getByRole("img", { name: "Left shin pad preview" });
+  const rightPreview = shop.getByRole("img", { name: "Right shin pad preview" });
+  await expect(leftPreview).toBeVisible();
+  await expect(rightPreview).toBeVisible();
+  const leftSource = (await leftPreview.getAttribute("src"))!;
+  const rightSource = (await rightPreview.getAttribute("src"))!;
+  expect(leftSource.endsWith("/left")).toBe(true);
+  expect(rightSource.endsWith("/right")).toBe(true);
+  const leftBytes = await (await shop.request.get(leftSource)).body();
+  const rightBytes = await (await shop.request.get(rightSource)).body();
+  expect(leftBytes).not.toEqual(rightBytes);
+  expect((await request.get(rightSource)).status()).toBe(404);
   const number = shop.url().split("/").at(-1)!;
   expect((await request.get(`/api/order/${number}`)).status()).toBe(404);
   await expect.poll(() => messages.some(message => message.includes(number) && message.includes("owner@example.test"))).toBe(true);
@@ -139,20 +177,27 @@ test("guest order reaches delivery after manual transfer verification", async ({
   await page.reload();
   const panel = page.locator("details.admin-order").filter({ hasText: number });
   await panel.locator("summary").first().click();
-  const original = await panel.getByRole("link", { name: "Download original" }).getAttribute("href");
-  const download = await page.request.get(original!);
-  expect(await download.body()).toEqual(image);
-  expect((await request.get(original!)).status()).toBe(401);
-  const production = await panel.getByRole("link", { name: "Download production PNG" }).getAttribute("href");
-  const exported = await (await page.request.get(production!)).body();
-  const { data: pixels, info: generated } = await sharp(exported).raw().toBuffer({ resolveWithObject: true });
-  expect([generated.width, generated.height, generated.channels]).toEqual([1200, 1800, 4]);
-  expect(pixels[3]).toBe(0);
-  const center = (900 * 1200 + 600) * 4;
-  expect(pixels[center + 3]).toBe(255);
-  expect(pixels[center + 2]).toBeGreaterThan(50);
-  const config = await panel.locator("code").textContent();
-  expect(JSON.parse(config!)).toMatchObject({ zoom: 1.01, rotation: 1, crop: 0.01, x: 0.01 });
+  for (const [side, expectedImage, settings] of [
+    ["Left", image, { zoom: 1.01, rotation: 1, crop: 0.01, x: 0.01 }],
+    ["Right", rightImage, { zoom: 1, rotation: -1, crop: 0, x: 0 }],
+  ] as const) {
+    const files = panel.getByRole("region", { name: `${side} shin pad` });
+    const original = (await files.getByRole("link", { name: "Download original" }).getAttribute("href"))!;
+    const download = await page.request.get(original);
+    expect(await download.body()).toEqual(expectedImage);
+    expect(download.headers()["content-disposition"]).toContain(`${side.toLowerCase()}-original.`);
+    expect((await request.get(original)).status()).toBe(401);
+    const production = (await files.getByRole("link", { name: "Download production PNG" }).getAttribute("href"))!;
+    const exported = await (await page.request.get(production)).body();
+    const { data: pixels, info: generated } = await sharp(exported).raw().toBuffer({ resolveWithObject: true });
+    expect([generated.width, generated.height, generated.channels]).toEqual([1200, 1800, 4]);
+    expect(pixels[3]).toBe(0);
+    const center = (900 * 1200 + 600) * 4;
+    expect(pixels[center + 3]).toBe(255);
+    if (side === "Left") expect(pixels[center + 2]).toBeGreaterThan(50);
+    else expect(pixels[center]).toBeGreaterThan(200);
+    expect(JSON.parse((await files.locator("code").textContent())!)).toMatchObject(settings);
+  }
   const receiptDownload = await panel.getByRole("link", { name: "Download receipt" }).getAttribute("href");
   expect(await (await page.request.get(receiptDownload!)).body()).toEqual(image);
   expect((await request.get(receiptDownload!)).status()).toBe(401);
@@ -206,7 +251,7 @@ for (const viewport of [{ width: 1440, height: 920 }, { width: 768, height: 1024
       await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Shop", exact: true })).toBeVisible();
     }
     await page.goto("/shop#customize");
-    await expect(page.getByRole("heading", { name: "Make it yours" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Design your pair" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });
 }

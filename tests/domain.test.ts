@@ -15,11 +15,12 @@ test("photo geometry preserves proportions through rotation and crop", () => {
   assert.ok(bounds.width >= 240 && bounds.height >= 160);
 });
 
-test("cart validation rejects out-of-range quantities and image transformations", () => {
-  const line = { productId: "ae381fb8-7502-46a4-8436-be60796f4773", quantity: 1, design: initialDesign };
+test("cart validation requires two designs and validates both transformations", () => {
+  const line = { productId: "ae381fb8-7502-46a4-8436-be60796f4773", quantity: 1, designs: { left: initialDesign, right: initialDesign } };
   assert.ok(cartSchema.safeParse([line]).success);
   assert.ok(!cartSchema.safeParse([{ ...line, quantity: 0 }]).success);
-  assert.ok(!cartSchema.safeParse([{ ...line, design: { ...line.design, rotation: 181 } }]).success);
+  assert.ok(!cartSchema.safeParse([{ ...line, designs: { left: initialDesign } }]).success);
+  assert.ok(!cartSchema.safeParse([{ ...line, designs: { ...line.designs, right: { ...initialDesign, rotation: 181 } } }]).success);
 });
 
 test("checkout rejects a phone number without an international prefix", () => {

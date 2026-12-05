@@ -12,7 +12,7 @@ export default async function Home() {
     <section className="hero"><div className="wrap hero-layout">
       <div className="hero-copy">
         <h1>YOUR GAME.<br />YOUR STYLE.<br /><em>YOUR SHIN PADS.</em></h1>
-        <p>Turn your favourite memories into personalized football shin pads. Upload your photo, create your design, and let VMPRO bring it to life.</p>
+        <p>Turn your favourite memories into personalized football shin pads. Upload one photo for each pad and make the pair your own.</p>
         <div className="actions">
           <Link className="button primary" href="/shop#customize">Create your shin pads</Link>
           <Link className="button secondary" href="/shop">Explore collection</Link>
@@ -28,7 +28,7 @@ export default async function Home() {
       <section><div className="section-head"><h2>How it works</h2></div>
         <ol className="steps">
           <li><h3>Choose your size</h3><p>Select your preferred shin pad size.</p></li>
-          <li><h3>Create your design</h3><p>Upload your favourite photo and position it on your shin pads.</p></li>
+          <li><h3>Create your design</h3><p>Choose a photo for the left pad and another for the right.</p></li>
           <li><h3>We make it &amp; deliver</h3><p>We make your personalized shin pads and ship them to your door.</p></li>
         </ol>
       </section>

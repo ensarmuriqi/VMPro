@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+export const padSides = ["left", "right"] as const;
+export type PadSide = typeof padSides[number];
+export const padLabel: Record<PadSide, string> = { left: "Left shin pad", right: "Right shin pad" };
+export const maxCartLines = 5;
+
 export const sizes = [110, 120, 130, 155] as const;
 export const productTitle = ({ name, variant }: { name: string; variant: string }) => variant ? `${name} · ${variant}` : name;
 export const sizeLabel = (size: number) => `${size / 10} cm`;
@@ -55,8 +60,8 @@ export const addressSchema = z.object({
 export const cartSchema = z.array(z.object({
   productId: z.uuid(),
   quantity: z.number().int().min(1).max(20),
-  design: designSchema,
-})).min(1).max(5);
+  designs: z.object({ left: designSchema, right: designSchema }),
+})).min(1).max(maxCartLines);
 
 export type CartLine = z.infer<typeof cartSchema>[number];
 export const bankSchema = z.object({

@@ -7,6 +7,8 @@ import { z } from "zod";
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
+const demo = process.argv.includes("--demo");
+const demoPrices = { 110: 1900, 120: 2100, 130: 2300, 155: 2600 };
 try {
   for (const sizeMm of [110, 120, 130, 155]) {
     await db.product.upsert({
@@ -15,8 +17,29 @@ try {
       create: {
         sizeMm,
         name: `VMPRO Shin Pads – ${sizeMm / 10} cm`,
-        description: "Made to order with your photograph printed on the shin pad.",
+        description: "Made to order with one photo on each shin pad.",
+        priceCents: demo ? demoPrices[sizeMm] : null,
       },
+    });
+    if (demo) await db.product.updateMany({
+      where: { sizeMm, variant: "", priceCents: null },
+      data: { priceCents: demoPrices[sizeMm] },
+    });
+  }
+
+  if (demo) {
+    await db.shippingRate.upsert({
+      where: { code: "*" },
+      update: {},
+      create: { code: "*", name: "Worldwide default", priceCents: 500, method: "Demo shipping" },
+    });
+    await db.storeSettings.upsert({
+      where: { key: "bank" },
+      update: {},
+      create: { key: "bank", value: {
+        name: "Demo bank (do not transfer)", holder: "VMPRO Demo",
+        iban: "DEMO000000000000000", bic: "DEMOXX00",
+      } },
     });
   }
 
