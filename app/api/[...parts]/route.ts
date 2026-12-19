@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { adminApi } from "../../../lib/admin";
@@ -13,6 +14,10 @@ async function handle(request: NextRequest, context: RouteContext<"/api/[...part
     return parts[0] === "admin" ? await adminApi(request, parts.slice(1)) : await storefront(request, parts);
   } catch (error) {
     if (error instanceof RequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      // The record was removed or changed elsewhere, e.g. a second admin tab.
+      return NextResponse.json({ error: "That item no longer exists. Refresh and try again." }, { status: 404 });
+    }
     if (error instanceof ZodError) {
       const issue = error.issues[0];
       return NextResponse.json({ error: `${issue.path.join(".") || "Input"}: ${issue.message}` }, { status: 400 });
