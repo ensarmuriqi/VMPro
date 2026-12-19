@@ -3,10 +3,16 @@ VMPRO – Personalized Football Shin Pads
 
 ## Try the store with Docker Desktop
 
-Start Docker Desktop. From the repository folder on the `feature/vmpro-storefront` branch, run:
+Start Docker Desktop. From the repository folder, run:
 
 ```sh
 VMPRO_DB_PORT=55432 docker compose --profile demo up --build -d
+```
+
+On Windows PowerShell, set the variable first:
+
+```powershell
+$env:VMPRO_DB_PORT = "55432"; docker compose --profile demo up --build -d
 ```
 
 Open <http://localhost:3000/shop#customize>. Pick a size, upload a photo for each pad, confirm the pair and add it to the cart. The app, database migrations and sample data all run in Docker. The database uses host port 55432 to avoid a conflict with a PostgreSQL installation on port 5432. Use `VMPRO_APP_PORT=3001` alongside `VMPRO_DB_PORT=55432` if you need the website on port 3001.
